@@ -274,7 +274,7 @@ on:
 # A called workflow can only narrow the caller's GITHUB_TOKEN permissions, never raise them,
 # so the caller grants what maven-service-ci v2 needs; each of its jobs narrows this again.
 permissions:
-  contents: write        # release-please: release commits, tags, releases; the staging fast-forward
+  contents: write        # release-please: release commits, tags, releases
   issues: write          # release-please: the autorelease labels
   pull-requests: write   # release-please: the release PR
   packages: write        # GHCR push; publish-shared to GitHub Packages
@@ -323,9 +323,9 @@ The reusable workflow (`TT-Ads/.github` `docs/ci-and-versioning/RELEASES.md` is 
 - when that release PR is merged, release-please tags `vX.Y.Z`, and the same run builds the image
   (`ghcr.io/tt-ads/<svc>:X.Y.Z` and `sha-<commit>`; `:X.Y` only if it is the newest release of its minor, `:latest`
   only if it is the newest final release), appends the image reference and digest to the GitHub release notes,
-  publishes `<svc>-shared` at X.Y.Z when `shared-module` is set, and fast-forwards `staging`.
+  publishes `<svc>-shared` at X.Y.Z when `shared-module` is set.
 
-Pin the workflow by its immutable tag (`@v2.0.0`); there is no moving `@v1` or `@v2`, and never `@main`.
+Pin the workflow by its immutable tag (`@v2.0.0`); there is no moving `@v2`, and never `@main`.
 
 ## Release publishing
 
