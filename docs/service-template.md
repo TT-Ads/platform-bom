@@ -271,36 +271,66 @@ on:
   pull_request:
   push:
     branches: [main]
-# A called workflow can only downgrade the caller's GITHUB_TOKEN permissions, never
-# raise them; without this block the run ends in startup_failure.
+# A called workflow can only narrow the caller's GITHUB_TOKEN permissions, never raise them,
+# so the caller grants what maven-service-ci v2 needs; each of its jobs narrows this again.
 permissions:
-  contents: read
-  packages: write
+  contents: write        # release-please: release commits, tags, releases
+  issues: write          # release-please: the autorelease labels
+  pull-requests: write   # release-please: the release PR
+  packages: write        # GHCR push; publish-shared to GitHub Packages
 jobs:
   ci:
-    uses: TT-Ads/.github/.github/workflows/maven-service-ci.yml@v1
+    uses: TT-Ads/.github/.github/workflows/maven-service-ci.yml@v2.0.0
     with:
       image-name: <svc>
       api-module: <svc>-api
+      shared-module: <svc>-shared   # only if the service publishes a -shared module
     secrets: inherit
 ```
 
-To release (see "Release publishing"), the caller also lists `tags: ['v*']` under `push` and passes
-`shared-module: <svc>-shared`. **Add both only once `v1` points at v1.1.0 or later**: before that an unknown
-input fails the run.
+Releases are made by release-please, so each service also commits two small files at its root:
 
-The reusable workflow checks out, sets up Java 21 with a Maven cache and the
-`github` server credentials from the caller's own `GITHUB_TOKEN`, runs
-`mvn -B verify` (Surefire unit tests, then Failsafe Testcontainers
-integration tests — a Docker daemon is available on `ubuntu-latest`), and on
-`main` builds the image and pushes it to `ghcr.io/tt-ads/<svc>`. On a `v*` tag it promotes the image `main`
-built for that commit to `:X.Y.Z` (and `:X.Y`), and publishes `<svc>-shared` when `shared-module` is set. Pin the
-workflow by tag (`@v1`), never `@main`.
+`release-please-config.json`:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.11.2/schemas/config.json",
+  "release-type": "simple",
+  "bootstrap-sha": "<main head when the service adopts this>",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "packages": { ".": {} }
+}
+```
+
+`.release-please-manifest.json`:
+
+```json
+{ ".": "0.1.0" }
+```
+
+The adoption commit carries the footer `Release-As: 0.2.0` in its body (the only commit after `bootstrap-sha`
+is a `ci:`, which alone would open no release PR). Later versions come from conventional-commit titles
+(`feat:`, `fix:`, `feat!:`); nobody pushes a `v*` tag by hand, because a hand-made tag collides with release-please.
+
+The reusable workflow (`TT-Ads/.github` `docs/ci-and-versioning/RELEASES.md` is its contract):
+
+- on a pull request, checks out, sets up Java 21 with a Maven cache and the `github` server credentials from the
+  caller's own `GITHUB_TOKEN`, and runs `mvn -B verify` (Surefire unit tests, then Failsafe Testcontainers
+  integration tests; a Docker daemon is available on the runner);
+- on a push to `main`, only runs release-please: no `verify` and no image. It opens or updates the release PR
+  "chore(main): release X.Y.Z";
+- when that release PR is merged, release-please tags `vX.Y.Z`, and the same run builds the image
+  (`ghcr.io/tt-ads/<svc>:X.Y.Z` and `sha-<commit>`; `:X.Y` only if it is the newest release of its minor, `:latest`
+  only if it is the newest final release), appends the image reference and digest to the GitHub release notes,
+  and publishes `<svc>-shared` at X.Y.Z when `shared-module` is set.
+
+Pin the workflow by its immutable tag (`@v2.0.0`); there is no moving `@v2`, and never `@main`.
 
 ## Release publishing
 
-A `v*` tag publishes `<svc>-shared` (and the reactor root it inherits from) to **this service repository's own**
-Maven registry, `maven.pkg.github.com/tt-ads/<repo>` (not platform-bom's), at the tag's version. That needs the
+A release (a merged release-please PR, which tags `vX.Y.Z`) publishes `<svc>-shared` (and the reactor root it inherits from) to **this service repository's own**
+Maven registry, `maven.pkg.github.com/tt-ads/<repo>` (not platform-bom's), at the release's version. That needs the
 POMs to take their version from `${revision}`.
 
 Root `pom.xml`:
@@ -311,7 +341,7 @@ Root `pom.xml`:
 <properties>
   <!-- REQUIRED, never remove: without it the reactor inherits platform-parent's own
        <revision>0.0.0-SNAPSHOT</revision>, so a local build silently becomes 0.0.0-SNAPSHOT.
-       CI passes -Drevision=<tag>. -->
+       CI passes -Drevision=<release version>. -->
   <revision>0.1.0-SNAPSHOT</revision>
   <flatten-maven-plugin.version>1.7.3</flatten-maven-plugin.version>
 </properties>
@@ -339,19 +369,21 @@ Root `pom.xml`:
 Every module: `<parent><version>${revision}</version></parent>`, no `<version>` of its own, and sibling
 dependencies via `${project.version}` (never a hard-coded `0.1.0-SNAPSHOT`). Add `.flattened-pom.xml` to
 `.gitignore` and `.dockerignore`. No `distributionManagement` and no `maven.deploy.skip`: the workflow passes the
-registry URL and builds only `-pl <svc>-shared -am`.
+registry URL and deploys the reactor root (`-N`) and then `-pl <svc>-shared`.
 
-The caller from "Continuous integration" gains `tags: ['v*']` and `shared-module: <svc>-shared`. Before
+The caller from "Continuous integration" sets `shared-module: <svc>-shared`. Before
 publishing, the workflow checks that
 `mvn -Drevision=<version> -pl <svc>-shared help:evaluate -Dexpression=project.version -DforceStdout` prints the
-tag's version, so a service without `${revision}` fails instead of publishing a SNAPSHOT. Dry run locally:
+release's version, so a service without `${revision}` fails instead of publishing a SNAPSHOT. Dry run locally:
 
 ```bash
 mvn -B -Drevision=0.2.0 -pl <svc>-shared -am deploy -DskipTests \
   -DaltDeploymentRepository=local::file:$PWD/target/release-repo
 ```
 
-Re-publishing a version fails with `409` by design. A private service's package can be read by another repo only
+The workflow deploys the reactor root (`-N`) and then the module (`-pl`), and treats a `409` from the registry as
+"already published" only after checking that every expected file is there, so re-running a release run finishes a
+half-done publish. Publishing a version by hand against the registry fails with `409`. A private service's package can be read by another repo only
 with a classic PAT with `read:packages`, not by that repo's `GITHUB_TOKEN`.
 
 ## Dependabot
