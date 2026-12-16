@@ -323,7 +323,7 @@ The reusable workflow (`TT-Ads/.github` `docs/ci-and-versioning/RELEASES.md` is 
 - when that release PR is merged, release-please tags `vX.Y.Z`, and the same run builds the image
   (`ghcr.io/tt-ads/<svc>:X.Y.Z` and `sha-<commit>`; `:X.Y` only if it is the newest release of its minor, `:latest`
   only if it is the newest final release), appends the image reference and digest to the GitHub release notes,
-  publishes `<svc>-shared` at X.Y.Z when `shared-module` is set.
+  and publishes `<svc>-shared` at X.Y.Z when `shared-module` is set.
 
 Pin the workflow by its immutable tag (`@v2.0.0`); there is no moving `@v2`, and never `@main`.
 
