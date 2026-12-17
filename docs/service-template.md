@@ -269,6 +269,8 @@ and commits only this caller (`.github/workflows/ci.yml`):
 name: ci
 on:
   pull_request:
+    # A release-please PR changes only these files: it needs no verify, and GitHub would hold the bot-opened run for approval.
+    paths-ignore: [CHANGELOG.md, version.txt, .release-please-manifest.json]
   push:
     branches: [main]
 # A called workflow can only narrow the caller's GITHUB_TOKEN permissions, never raise them,
@@ -280,7 +282,7 @@ permissions:
   packages: write        # GHCR push; publish-shared to GitHub Packages
 jobs:
   ci:
-    uses: TT-Ads/.github/.github/workflows/maven-service-ci.yml@v2.0.0
+    uses: TT-Ads/.github/.github/workflows/maven-service-ci.yml@v2.0.1
     with:
       image-name: <svc>
       api-module: <svc>-api
@@ -325,7 +327,7 @@ The reusable workflow (`TT-Ads/.github` `docs/ci-and-versioning/RELEASES.md` is 
   only if it is the newest final release), appends the image reference and digest to the GitHub release notes,
   and publishes `<svc>-shared` at X.Y.Z when `shared-module` is set.
 
-Pin the workflow by its immutable tag (`@v2.0.0`); there is no moving `@v2`, and never `@main`.
+Pin the workflow by its immutable tag (`@v2.0.1`); there is no moving `@v2`, and never `@main`.
 
 ## Release publishing
 
